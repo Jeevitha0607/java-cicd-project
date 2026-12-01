@@ -2,18 +2,37 @@ package com.example;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 class AppTest {
 
+    App app = new App();
+
     @Test
-    void testGetMessage() {
+    void testAddition() {
+        assertEquals(30, app.add(10, 20));
+    }
 
-        App app = new App();
+    @Test
+    void testSubtraction() {
+        assertEquals(10, app.subtract(20, 10));
+    }
 
-        assertEquals(
-            "Hello Java CI/CD Project!",
-            app.getMessage()
+    @Test
+    void testMultiplication() {
+        assertEquals(200, app.multiply(20, 10));
+    }
+
+    @Test
+    void testDivision() {
+        assertEquals(2.0, app.divide(20, 10));
+    }
+
+    @Test
+    void testDivisionByZero() {
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> app.divide(10, 0)
         );
     }
 }
