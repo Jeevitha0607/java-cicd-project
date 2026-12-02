@@ -37,9 +37,11 @@ public class App {
         server.createContext("/", exchange -> {
 
             String response =
-                "Java CI/CD Application is Running!\n" +
-                "Application: Java Maven Calculator\n" +
-                "Status: SUCCESS\n";
+    "Java CI/CD Application is Running!\n" +
+    "Application: Java Maven Calculator\n" +
+    "Status: SUCCESS\n" +
+    "Deployment: AUTOMATED USING GITHUB ACTIONS!\n" +
+    "Version: 2.0\n";
 
             exchange.getResponseHeaders().set(
                 "Content-Type", "text/plain; charset=UTF-8"
