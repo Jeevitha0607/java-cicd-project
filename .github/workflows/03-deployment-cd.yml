@@ -36,11 +36,14 @@ jobs:
         run: |
           echo "Checking downloaded JAR..."
           ls -lh artifact/
+
           JAR_FILE=$(find artifact -maxdepth 1 -type f -name '*.jar' | head -n 1)
+
           if [ -z "$JAR_FILE" ]; then
             echo "ERROR: JAR file not found"
             exit 1
           fi
+
           echo "Found: $JAR_FILE"
 
       - name: Configure SSH
@@ -90,15 +93,3 @@ jobs:
           curl --fail http://localhost:8080/health
 
           EOF
-          
-          - name: Verify EC2 Host Key
-              run: |
-          echo "Checking EC2 host key..."
-
-          ssh-keygen -F 32.202.114.224 -f ~/.ssh/known_hosts
-
-          ssh -i ~/.ssh/ec2_key \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            ubuntu@32.202.114.224 \
-            "echo SSH connection successful"
