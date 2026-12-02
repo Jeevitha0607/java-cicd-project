@@ -1,9 +1,10 @@
+
 name: 03 - Deployment CD
 
 on:
   workflow_run:
     workflows:
-      - "02 - SonarQube CI"
+      - "02 - SonarQube Analysis"
     types:
       - completed
     branches:
@@ -23,7 +24,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
 
     runs-on: ubuntu-latest
-
+    
     steps:
 
       # STEP 1: Download JAR from Pipeline 2
