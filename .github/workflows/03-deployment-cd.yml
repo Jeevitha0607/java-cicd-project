@@ -1,10 +1,10 @@
 
-name: 03 - Deployment to EC2
+name: 03 - Deployment CD
 
 on:
   workflow_run:
     workflows:
-      - "02 - SonarQube Analysis"
+      - "02 - SonarQube CI"
     types:
       - completed
     branches:
@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   deploy:
+    name: Deploy Java Application to EC2
+
     if: >
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
@@ -24,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+
+      # STEP 1: Download JAR from Pipeline 2
       - name: Download JAR Artifact
         uses: actions/download-artifact@v4
         with:
@@ -32,25 +36,31 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
 
+      # STEP 2: Verify JAR
       - name: Verify JAR File
         run: |
           echo "Checking downloaded JAR..."
+
           ls -lh artifact/
 
           JAR_FILE=$(find artifact -maxdepth 1 -type f -name '*.jar' | head -n 1)
 
           if [ -z "$JAR_FILE" ]; then
-            echo "ERROR: JAR file not found"
+            echo "ERROR: JAR file not found!"
             exit 1
           fi
 
-          echo "Found: $JAR_FILE"
+          echo "JAR found: $JAR_FILE"
 
+      # STEP 3: Configure SSH
       - name: Configure SSH
         env:
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
         run: |
+          set -e
+
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
@@ -60,6 +70,26 @@ jobs:
           printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+          echo "Verifying EC2 host key..."
+
+          ssh-keygen -F "$EC2_HOST" -f ~/.ssh/known_hosts
+
+          echo "SSH configuration completed."
+
+      # STEP 4: Test SSH Connection
+      - name: Test EC2 SSH Connection
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+        run: |
+          ssh -i ~/.ssh/ec2_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            "$EC2_USERNAME@$EC2_HOST" \
+            "echo 'SSH connection successful'"
+
+      # STEP 5: Copy JAR to EC2
       - name: Copy JAR to EC2
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
@@ -67,11 +97,16 @@ jobs:
         run: |
           JAR_FILE=$(find artifact -maxdepth 1 -type f -name '*.jar' | head -n 1)
 
+          echo "Copying JAR to EC2..."
+
           scp -i ~/.ssh/ec2_key \
             -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
             "$JAR_FILE" \
             "$EC2_USERNAME@$EC2_HOST:/tmp/app.jar"
 
+      # STEP 6: Deploy Application
       - name: Deploy and Restart Application
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
@@ -79,17 +114,35 @@ jobs:
         run: |
           ssh -i ~/.ssh/ec2_key \
             -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
             "$EC2_USERNAME@$EC2_HOST" << 'EOF'
+
+          set -e
+
+          echo "Starting deployment..."
+
+          sudo mkdir -p /opt/java-app
 
           sudo install -o ubuntu -g ubuntu -m 0644 \
             /tmp/app.jar /opt/java-app/app.jar
 
           sudo systemctl daemon-reload
+
           sudo systemctl restart java-app
 
           sleep 5
 
-          sudo systemctl status java-app --no-pager
-          curl --fail http://localhost:8080/health
+          echo "Checking Java service..."
+
+          sudo systemctl is-active --quiet java-app
+
+          echo "Checking application health..."
+
+          curl --fail --retry 5 --retry-delay 2 \
+            http://localhost:8080/health
+
+          echo ""
+          echo "Java application deployed successfully!"
 
           EOF
