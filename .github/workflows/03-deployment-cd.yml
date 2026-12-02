@@ -1,15 +1,92 @@
-name: Deployment CD
+
+name: 03 - Deployment to EC2
 
 on:
-  workflow_dispatch:
+  workflow_run:
+    workflows:
+      - "02 - SonarQube Analysis"
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   deploy:
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - name: Download JAR Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: java-app-jar
+          path: ./artifact
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Deployment message
-        run: echo "Deployment workflow started"
+      - name: Verify JAR File
+        run: |
+          echo "Checking downloaded JAR..."
+          ls -lh artifact/
+          JAR_FILE=$(find artifact -maxdepth 1 -type f -name '*.jar' | head -n 1)
+          if [ -z "$JAR_FILE" ]; then
+            echo "ERROR: JAR file not found"
+            exit 1
+          fi
+          echo "Found: $JAR_FILE"
+
+      - name: Configure SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+
+          printf '%s\n' "$EC2_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Copy JAR to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+        run: |
+          JAR_FILE=$(find artifact -maxdepth 1 -type f -name '*.jar' | head -n 1)
+
+          scp -i ~/.ssh/ec2_key \
+            -o IdentitiesOnly=yes \
+            "$JAR_FILE" \
+            "$EC2_USERNAME@$EC2_HOST:/tmp/app.jar"
+
+      - name: Deploy and Restart Application
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USERNAME: ${{ secrets.EC2_USERNAME }}
+        run: |
+          ssh -i ~/.ssh/ec2_key \
+            -o IdentitiesOnly=yes \
+            "$EC2_USERNAME@$EC2_HOST" << 'EOF'
+
+          sudo install -o ubuntu -g ubuntu -m 0644 \
+            /tmp/app.jar /opt/java-app/app.jar
+
+          sudo systemctl daemon-reload
+          sudo systemctl restart java-app
+
+          sleep 5
+
+          sudo systemctl status java-app --no-pager
+          curl --fail http://localhost:8080/health
+
+          EOF
