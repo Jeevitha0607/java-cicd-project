@@ -90,3 +90,15 @@ jobs:
           curl --fail http://localhost:8080/health
 
           EOF
+          
+          - name: Verify EC2 Host Key
+              run: |
+          echo "Checking EC2 host key..."
+
+          ssh-keygen -F 32.202.114.224 -f ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/ec2_key \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            ubuntu@32.202.114.224 \
+            "echo SSH connection successful"
